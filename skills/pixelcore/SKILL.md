@@ -210,6 +210,7 @@ By family: the table above. By question (`ref.mjs <file>` lists a file's section
 | ready-made living things: sway, hang, flee, weather, liquid surfaces, far movers | `references/life.md` |
 | bodies, rigs, gaits, cloth (wave cloth §20), views, model sheets, figures read at 1× | `references/characters.md` |
 | the look's rules with reasons; common misses and their fixes | `references/style.md` |
+| detail and variety: materials with a history, variety from causes, density by depth, sprites vs layers vs text | `references/detail.md` |
 | choosing colours: value, light vs shade temperature, ramps, harmony, accents, air; measuring a frame's colour | `references/color.md`, `scripts/color.mjs` |
 | time plan, look rounds, the look list, levers, a critic | `references/process.md` |
 | format and size; game, loop, film, UI; recording | `references/formats.md` |

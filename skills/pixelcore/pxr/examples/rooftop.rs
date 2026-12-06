@@ -19,7 +19,7 @@ const FLOOR: i32 = 158;
 struct M { sky: MatId, cloud: MatId, far: MatId, mid: MatId, near: MatId, win_warm: MatId, win_cool: MatId, beacon: MatId,
     screen: MatId, holo: MatId, holo_dim: MatId, car: MatId, tail: MatId, head: MatId, concrete: MatId, floor: MatId, steel: MatId,
     rust: MatId, brick: MatId, wood: MatId, coat: MatId, trousers: MatId, skin: MatId, canopy: MatId, pink: MatId, cyan: MatId, amber: MatId,
-    vend: MatId, rain: MatId, crate_: MatId, cable: MatId, moon: MatId, sign_back: MatId }
+    vend: MatId, rain: MatId, crate_: MatId, cable: MatId, moon: MatId, sign_back: MatId, yellow: MatId, green: MatId, fur: MatId }
 
 fn setup() -> (Setup, M, Look) {
     let mut s = Setup::new();
@@ -29,6 +29,8 @@ fn setup() -> (Setup, M, Look) {
     let f_cyan = s.light(oklch(0.82, 0.13, 200.0));    // the hologram, the vending glow
     let f_amber = s.light(oklch(0.82, 0.14, 70.0));    // the door lamp, warm windows
     let f_red = s.light(oklch(0.6, 0.2, 25.0));        // beacons, tail lights
+    let f_yellow = s.light(oklch(0.88, 0.16, 95.0));  // small shop signs: a third accent, rare
+    let f_green = s.light(oklch(0.84, 0.17, 150.0));  // one pharmacy-style cross: rarer still
     let o = MatOpts::default();
     let emit = |family, power, reach, glow, spacing| MatOpts { emit: Some(Emit { family, power, reach, glow, spacing }), ..Default::default() };
     let m = M {
@@ -38,8 +40,8 @@ fn setup() -> (Setup, M, Look) {
         moon: s.material("moon", &ramp([0.7, 0.03, 290.0], [0.95, 0.02, 80.0], 3, None), emit(f_sky, 0.4, 60.0, 2, 30)),
         // planes behind the play plane: same buildings, less value range and chroma as the air takes them
         far: s.material("far-towers", &ramp([0.24, 0.05, 290.0], [0.36, 0.06, 310.0], 3, None), o),
-        mid: s.material("mid-towers", &ramp([0.16, 0.05, 275.0], [0.38, 0.06, 300.0], 4, None), MatOpts { outline: true, ..o }),
-        near: s.material("near-towers", &ramp([0.13, 0.04, 270.0], [0.42, 0.06, 320.0], 5, Some(0.07)), MatOpts { outline: true, ..o }),
+        mid: s.material("mid-towers", &ramp([0.16, 0.05, 275.0], [0.38, 0.06, 300.0], 4, None), MatOpts { outline: true, texture: &[Texture::Streaks { len: 9, amount: 0.25 }], ..o }),
+        near: s.material("near-towers", &ramp([0.13, 0.04, 270.0], [0.42, 0.06, 320.0], 5, Some(0.07)), MatOpts { outline: true, texture: &[Texture::Streaks { len: 12, amount: 0.3 }, Texture::Grain { size: 2, amount: 0.06 }], ..o }),
         win_warm: s.material("warm-windows", &ramp([0.55, 0.12, 50.0], [0.9, 0.12, 85.0], 3, None), emit(f_amber, 0.05, 20.0, 0, 64)),
         win_cool: s.material("cool-windows", &ramp([0.55, 0.09, 220.0], [0.9, 0.08, 195.0], 3, None), emit(f_cyan, 0.05, 20.0, 0, 64)),
         beacon: s.material("red-beacon", &ramp([0.5, 0.18, 25.0], [0.85, 0.1, 40.0], 3, None), emit(f_red, 0.6, 30.0, 2, 8)),
@@ -50,11 +52,11 @@ fn setup() -> (Setup, M, Look) {
         tail: s.material("tail-light", &ramp([0.45, 0.17, 25.0], [0.8, 0.12, 30.0], 3, None), emit(f_red, 0.3, 24.0, 1, 8)),
         head: s.material("head-light", &ramp([0.8, 0.04, 220.0], [0.98, 0.02, 100.0], 3, None), emit(f_cyan, 0.4, 40.0, 1, 8)),
         // the roof: local colours near neutral so the lights' colours read on them
-        concrete: s.material("parapet-concrete", &ramp([0.2, 0.03, 285.0], [0.72, 0.03, 40.0], 6, Some(0.04)), MatOpts { outline: true, ..o }),
-        floor: s.material("wet-roof", &ramp([0.16, 0.03, 280.0], [0.6, 0.03, 330.0], 6, Some(0.04)), MatOpts { shine: 0.9, ..o }),
+        concrete: s.material("parapet-concrete", &ramp([0.2, 0.03, 285.0], [0.72, 0.03, 40.0], 6, Some(0.04)), MatOpts { outline: true, texture: &[Texture::Grain { size: 2, amount: 0.12 }, Texture::Streaks { len: 6, amount: 0.3 }], ..o }),
+        floor: s.material("wet-roof", &ramp([0.16, 0.03, 280.0], [0.6, 0.03, 330.0], 6, Some(0.04)), MatOpts { shine: 0.9, reflect: 0.3, texture: &[Texture::Patches { size: 10, amount: 0.35 }], ..o }),
         steel: s.material("painted-steel", &ramp([0.2, 0.04, 260.0], [0.78, 0.04, 210.0], 5, Some(0.06)), MatOpts { shine: 0.5, outline: true, ..o }),
         rust: s.material("rusted-steel", &ramp([0.2, 0.05, 330.0], [0.68, 0.1, 50.0], 5, Some(0.11)), MatOpts { outline: true, ..o }),
-        brick: s.material("hut-brick", &ramp([0.2, 0.05, 320.0], [0.66, 0.09, 35.0], 5, Some(0.1)), MatOpts { outline: true, ..o }),
+        brick: s.material("hut-brick", &ramp([0.2, 0.05, 320.0], [0.66, 0.09, 35.0], 5, Some(0.1)), MatOpts { outline: true, texture: &[Texture::Grain { size: 2, amount: 0.1 }], ..o }),
         wood: s.material("tank-staves", &ramp([0.2, 0.04, 330.0], [0.66, 0.08, 60.0], 5, Some(0.09)), MatOpts { outline: true, ..o }),
         crate_: s.material("crate-ply", &ramp([0.24, 0.04, 320.0], [0.75, 0.07, 70.0], 5, Some(0.08)), MatOpts { outline: true, ..o }),
         coat: s.material("wax-coat", &ramp([0.14, 0.03, 260.0], [0.52, 0.05, 220.0], 5, Some(0.05)), MatOpts { shine: 0.7, outline: true, ..o }),
@@ -67,13 +69,25 @@ fn setup() -> (Setup, M, Look) {
         cyan: s.material("cyan-neon", &ramp([0.55, 0.12, 215.0], [0.97, 0.04, 195.0], 4, None), emit(f_cyan, 2.0, 120.0, 2, 8)),
         amber: s.material("amber-lamp", &ramp([0.6, 0.14, 55.0], [0.97, 0.06, 90.0], 3, None), emit(f_amber, 2.4, 90.0, 2, 6)),
         vend: s.material("vending-glow", &ramp([0.6, 0.08, 215.0], [0.96, 0.03, 180.0], 3, None), emit(f_cyan, 1.8, 80.0, 2, 6)),
+        yellow: s.material("yellow-neon", &ramp([0.62, 0.14, 85.0], [0.98, 0.07, 100.0], 3, None), emit(f_yellow, 0.7, 40.0, 1, 4)),
+        green: s.material("green-neon", &ramp([0.6, 0.15, 150.0], [0.97, 0.07, 140.0], 3, None), emit(f_green, 0.6, 36.0, 1, 4)),
+        fur: s.material("cat-fur", &ramp([0.22, 0.03, 300.0], [0.62, 0.05, 40.0], 4, Some(0.06)), MatOpts { outline: true, ..o }),
         rain: s.material("rain", &ramp([0.4, 0.04, 260.0], [0.85, 0.03, 220.0], 3, None), MatOpts { shine: 1.0, ..o }),
     };
     s.finish(0.55);
-    let look = Look { ambient: 0.42, ambient_family: Some(f_sky), plane_depth: 22.0, soft: 0.5, tint_share: 0.4, max_lights: 64, floor_squash: 0.28,
+    let look = Look {
+        ambient: 0.42, ambient_family: Some(f_sky), plane_depth: 22.0, soft: 0.5, max_lights: 64, mix_steps: 2, rim: 1.0,
         vanish: Some((W as f32 * 0.47, 112.0)),   // eye level of someone standing on the roof, looking out a little left of centre
         focal: Some(110.0), contact: 0.75, contact_reach: 7.0,
-        sky_dir: [0.35, 1.0, -0.35] };   // the moon is up and to the right, behind the city: the sky light falls from above and behind, so shadows come toward us
+        // the moon is up and to the right, behind the city: sky light falls from above and behind, shadows come toward us
+        sky_dir: [0.35, 1.0, -0.35], sky_reach: 40.0,
+        // the roof recedes from the parapet (plane 4) to the frame's bottom (plane 8): what stands on it takes that depth
+        floor: Some([(FLOOR - 2) as f32, 88.0, H as f32, 176.0]),
+        // DEPTH: the city's violet air swallows the far towers (lighter, greyer, cooler); the near clutter goes darker
+        haze: Some(Haze { colour: oklch(0.36, 0.07, 305.0), from: 80.0, to: 15.0, max: 0.6, levels: 3 }),
+        near: Some((165.0, 180.0, 0.3)),
+        ripple: 1.0, ripple_phase: 0.0, camera: (0.0, 0.0),
+    };
     (s, m, look)
 }
 
@@ -89,16 +103,22 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     f.look = Look { ..*look };
     let t = f.t;
     let ph = move |c| phase(t, SEC, c);
+    f.look.ripple_phase = ph(3);
+    // LAYERS: the roof is the main layer, locked to the frame; the viewer sways a little, so the city behind drifts,
+    // the sky most and the mid towers least (a parallax read of depth)
+    f.layers[0].parallax = 0.0;
+    let (l_sky, l_far, l_mid) = (f.layer("sky", -1.0), f.layer("far-city", -0.6), f.layer("mid-city", -0.3));
+    f.look.camera = ((ph(1) * std::f32::consts::TAU).sin() * 2.0, 0.0);
     // ---------------- sky, moon, smog
-    let sky = f.obj(Obj::new("sky", m.sky, 0).no_cast());
-    f.rect(sky, 0, 0, W as i32, H as i32, FRONT);
+    let sky = f.obj(Obj::new("sky", m.sky, 0).no_cast().layer(l_sky));
+    f.rect(sky, -4, 0, W as i32 + 8, H as i32, FRONT);
     f.pattern(sky, |x, y, _, _| band(y, 6.0, 150.0, 7, x));
-    let moon = f.obj(Obj::new("moon", m.moon, 0).floats("the moon").no_cast());
+    let moon = f.obj(Obj::new("moon", m.moon, 0).floats("the moon").no_cast().layer(l_sky));
     f.ellipse(moon, 300.0, 34.0, 11.0, 11.0, FRONT);
     let mut r = Rng::new(3);
     for k in 0..9 {
         let (cx, cy, wdt) = (r.range(-20.0, 400.0), r.range(18.0, 90.0), r.range(40.0, 110.0));
-        let c = f.obj(Obj::new("smog", m.cloud, 0).floats("a cloud").no_cast());
+        let c = f.obj(Obj::new("smog", m.cloud, 0).floats("a cloud").no_cast().layer(l_sky));
         let drift = ph(1) * 0.0 + k as f32 * 0.0;
         for b in 0..5 { f.ellipse(c, cx + drift + (b as f32 - 2.0) * wdt * 0.2, cy + ((b * 7) % 5) as f32 - 2.0, wdt * 0.22, 4.0 + (b % 3) as f32, FRONT); }
         f.pattern(c, move |x, y, _, _| band(y, cy - 6.0, cy + 6.0, 4, x));   // lit from below by the city
@@ -108,7 +128,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     let mut x = -6.0;
     while x < W as f32 {
         let (w, top) = (r.range(8.0, 22.0), r.range(64.0, 120.0));
-        let b = f.obj(Obj::new("far-tower", m.far, 1).no_cast());
+        let b = f.obj(Obj::new("far-tower", m.far, 1).no_cast().layer(l_far));
         f.block(b, x as i32, top as i32, w as i32, H as i32 - top as i32, 2);
         if r.next() < 0.3 { f.rect(b, x as i32 + w as i32 / 2, top as i32 - 6, 1, 6, FRONT); }
         let seed = (x * 13.0) as i32;
@@ -126,13 +146,13 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     while x < W as f32 + 10.0 {
         let (w, top) = (r.range(22.0, 44.0), r.range(52.0, 104.0));
         let (xi, ti, wi) = (x as i32, top as i32, w as i32);
-        let b = f.obj(Obj::new("mid-tower", m.mid, 2));
+        let b = f.obj(Obj::new("mid-tower", m.mid, 2).layer(l_mid));
         f.block(b, xi, ti, wi, H as i32 - ti, 4);
         if r.next() < 0.6 { let (sw, sh) = ((w * 0.6) as i32, r.range(6.0, 14.0) as i32); f.block(b, xi + (wi - sw) / 2, ti - sh, sw, sh, 3); }
         let crown = r.next();
         if crown < 0.4 {
             f.rect(b, xi + wi / 2, ti - 30, 1, 30, FRONT);
-            if (f.f + (x as usize)) % 48 < 8 { let bc = f.obj(Obj::new("beacon", m.beacon, 2)); f.rect(bc, xi + wi / 2 - 1, ti - 32, 3, 2, FRONT); }
+            if (f.f + (x as usize)) % 48 < 8 { let bc = f.obj(Obj::new("beacon", m.beacon, 2).layer(l_mid)); f.rect(bc, xi + wi / 2 - 1, ti - 32, 3, 2, FRONT); }
         }
         let seed = (x * 31.0) as i32;
         let (ww, wc) = (m.win_warm, m.win_cool);
@@ -149,7 +169,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
         });
         if !screen_done && x > 100.0 && w > 30.0 && top < 75.0 {
             screen_done = true;
-            let s = f.obj(Obj::new("ad-screen", m.screen, 2));
+            let s = f.obj(Obj::new("ad-screen", m.screen, 2).layer(l_mid));
             f.rect(s, xi + 4, ti + 10, wi - 8, 16, FRONT);
             let off = (ph(3) * 16.0) as i32;
             let sm = m.sign_back;
@@ -189,6 +209,19 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
             Px::Keep
         });
     }
+    // small signs on the near towers: a dark backing bolted to the face, letters in neon (yellow and green are the
+    // rare third and fourth accents: a few dozen px each)
+    let flick = (f.f / 6) % 9 == 4;
+    for (x, y, text, mat, vertical) in [(8, 88, "BAR", m.yellow, true), (366, 58, "24H", m.yellow, true), (365, 100, "+", m.green, false)] {
+        let n = text.chars().count() as i32;
+        let sc = if text == "+" { 2 } else { 1 };
+        let (bw, bh) = if vertical { (3 * sc + 4, n * 6 * sc + 3) } else { (n * 4 * sc + 3, 5 * sc + 4) };
+        let back = f.obj(Obj::new("sign-backing", m.sign_back, 3));
+        f.block(back, x, y, bw, bh, 2);
+        let lit = if flick && text == "BAR" { m.sign_back } else { mat };
+        let glyphs = f.obj(Obj::new("sign-letters", lit, 3));
+        f.text(glyphs, x + 2, y + 2, text, sc, vertical, FRONT);
+    }
     let proj = f.obj(Obj::new("projector-tower", m.near, 3));
     f.block(proj, 40, 112, 46, 60, 5);
     let pj = f.obj(Obj::new("projector", m.steel, 3));
@@ -221,13 +254,16 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     f.rect(rail, 0, 132, W as i32, 1, TOP);
     f.rect(rail, 0, 139, W as i32, 1, FRONT);
     for x in (6..W as i32).step_by(18) { f.rect(rail, x, 132, 1, 14, RIGHT); }
-    let floor = f.obj(Obj::new("roof-floor", m.floor, 4));
+    let floor = f.obj(Obj::new("roof-floor", m.floor, 4).floor());
     f.rect(floor, 0, FLOOR - 2, W as i32, H as i32 - FLOOR + 2, TOP);
     f.pattern(floor, |x, y, _, v| {
         let row = [3, 9, 18, 31, 48];
         if row.contains(&v) { return Px::Step(-1); }
         let k = |x: i32| (((x - 179) * 18) as f32 / (y - FLOOR + 18) as f32 / 26.0).floor();
         if k(x) != k(x + 1) { return Px::Step(-1); }   // seams toward a vanishing point: where the slab index changes
+        // puddles: where the roof sags, flattened by perspective (nearer rows are taller)
+        let squash = 1.0 + 3.0 * (1.0 - (y - FLOOR) as f32 / (H as i32 - FLOOR) as f32);
+        if noise(x as f32, y as f32 * squash, 11.0, 4) > 0.72 { return Px::Gloss(90); }
         Px::Keep
     });
     // ---------------- props (plane 5)
@@ -252,11 +288,16 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
         f.pattern(ac, move |_, _, u, v| if u > h + 2 && v > 3 && v < h - 3 && v % 3 == 0 { Px::Step(-1) } else { Px::Keep });
     }
     // the cat on the top unit, its tail on a 1 s swing
-    let cat = f.obj(Obj::new("cat", m.cable, 5));
-    let sw = ((ph(6) * std::f32::consts::TAU).sin() * 2.0) as i32;
-    f.ellipse(cat, 36.0, 114.0, 4.0, 3.0, FRONT); f.ellipse(cat, 32.0, 110.0, 2.5, 2.5, FRONT);
-    f.rect(cat, 30, 107, 1, 1, FRONT); f.rect(cat, 33, 107, 1, 1, FRONT);
-    f.line(cat, 40, 115, 43, 112 + sw, 1, FRONT);
+    // a sprite: values per cell (material, step, depth), lit like everything else; three tail frames
+    let k = Cell::of(m.fur);
+    let legend = [('k', k), ('d', k.step(-1)), ('n', k.depth(2.0)), ('e', Cell::of(m.green))];
+    let cat = Sprite::ascii(&[
+        &[".k.k.......", ".kkk.......", ".nek.......", "..kkk......", "..kkkk.....", "..kkkkk..k.", "..kdkkkkkk.", "..k.k.kk..."],
+        &[".k.k.......", ".kkk.......", ".nek.......", "..kkk......", "..kkkk.....", "..kkkkk....", "..kdkkkkkkk", "..k.k.kk..."],
+        &[".k.k.......", ".kkk.......", ".nek.......", "..kkk......", "..kkkk...k.", "..kkkkk..k.", "..kdkkkkk..", "..k.k.kk..."],
+    ], &legend, Relief::Round { depth: 3.0 });
+    let tail = [0usize, 1, 0, 2][(ph(3) * 4.0) as usize % 4];
+    f.sprite(Obj::new("cat", m.fur, 5), &cat, tail, 27, 111, false);
     // the door hut, its lamp, the vending machine
     let hut = f.obj(Obj::new("door-hut", m.brick, 5).ground(FLOOR + 10));
     f.block(hut, 214, 112, 52, 56, 14);
