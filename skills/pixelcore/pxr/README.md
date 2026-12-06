@@ -56,6 +56,12 @@ upscale for every file. The run prints the checks and exits 1 on any FAIL. The r
   mirror line: an object's own ground row, or the surface's top edge. It ripples by `ripple`.
 - **Palette.** After the loop renders, one palette (≤ 256) is fitted to frames spread through it (k-means in OKLab,
   seeded so rare accents survive). Every frame maps to it, then lone pixels merge into their neighbours.
+- **Consistency across frames.**
+  - Light samples sit on each emitter's own grid, so a moving light glides instead of jumping between grid cells.
+  - Every sample is traced (`max_lights` 256), so no per-frame merging reshuffles the light.
+  - A colour that pops in for 1–2 frames on a surface the same object holds throughout is settled back.
+  - The run prints changes per pixel over the loop by object and writes `<out>.changes.png` (black never changes).
+    Read it after every scene: a still thing near the top of the list is a bug in the scene or the engine.
 
 ## API
 

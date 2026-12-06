@@ -137,12 +137,13 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look { ambient: 0.3, ambient_family: None, sky_dir: [0.0, 1.0, 0.0], sky_reach: 0.0, contact: 0.6, contact_reach: 6.0, vanish: None, focal: None,
-               plane_depth: 24.0, floor: None, soft: 0.5, max_lights: 64, mix_steps: 2, rim: 0.9, haze: None, near: None, ripple: 0.0, ripple_phase: 0.0, camera: (0.0, 0.0) }
+               plane_depth: 24.0, floor: None, soft: 0.5, max_lights: 256, mix_steps: 2, rim: 0.9, haze: None, near: None, ripple: 0.0, ripple_phase: 0.0, camera: (0.0, 0.0) }
     }
 }
 
 /// a rendered frame: its colours, which px the cleanup must leave (lights, particles, fixed marks), and each px's layer
-pub struct Shot { pub rgb: Vec<Rgb>, pub keep: Vec<bool>, pub layer: Vec<u16> }
+/// `names` holds each object's name by id, so a px can be followed across frames even when ids shift
+pub struct Shot { pub rgb: Vec<Rgb>, pub keep: Vec<bool>, pub layer: Vec<u16>, pub oid: Vec<u16>, pub names: Vec<&'static str> }
 
 pub struct Frame<'s> {
     pub w: usize,
@@ -324,7 +325,9 @@ impl<'s> Frame<'s> {
         for i in 0..self.w * self.h {
             if let Some(e) = self.emissive(i) {
                 let (x, y, s) = ((i % self.w) as i32, (i / self.w) as i32, e.spacing.max(1) as i32);
-                let c = cells.entry((self.oid[i], self.mat[i], x / s, y / s)).or_insert((0.0, 0.0, 0.0, 0, e));
+                // cells on the object's own grid (from its top-left), so a moving light's samples move with it, never jump
+                let b = self.objs[self.oid[i] as usize].1;
+                let c = cells.entry((self.oid[i], self.mat[i], (x - b[0]) / s, (y - b[1]) / s)).or_insert((0.0, 0.0, 0.0, 0, e));
                 c.0 += x as f32; c.1 += y as f32; c.2 += z[i]; c.3 += 1;
             }
         }
@@ -336,6 +339,7 @@ impl<'s> Frame<'s> {
             Light { x: sx / *n as f32 + 0.5, y: sy / *n as f32 + 0.5, z: sz / *n as f32 + 2.0, family: e.family, power: e.power * share, reach: e.reach, src: *o }
         }).collect();
         ls.sort_by(|a, b| (a.x, a.y, a.src).partial_cmp(&(b.x, b.y, b.src)).unwrap());   // a fixed order: frames do not shuffle
+        if std::env::var("PXR_LIGHTS").is_ok() && self.f % 24 == 0 { eprintln!("frame {}: {} light samples before merging", self.f, ls.len()); }
         while ls.len() > self.look.max_lights {
             let wi = (0..ls.len()).min_by(|&a, &b| ls[a].power.partial_cmp(&ls[b].power).unwrap()).unwrap();
             let a = ls.remove(wi);
@@ -616,7 +620,7 @@ impl<'s> Frame<'s> {
                     let o = self.oid[j];
                     if o == NONE || o == self.oid[i] { continue; }
                     let oo = &self.objs[o as usize].0;
-                    if oo.floor { continue; }
+                    if oo.floor || (oo.floats.is_some() && !oo.cast) { continue; }   // particles (rain) leave no reflection
                     let mline = oo.ground.unwrap_or(line);
                     if 2 * mline - y == ys { found = Some(j); break; }
                     if 2 * mline - y > ys + 1 { continue; }
@@ -636,7 +640,8 @@ impl<'s> Frame<'s> {
             self.emissive(i).is_some() || self.fix[i] != 255 || (ob.floats.is_some() && !ob.cast)
         }).collect();
         let layer: Vec<u16> = (0..w * h).map(|i| { let o = self.oid[i]; if o == NONE { NONE } else { self.objs[o as usize].0.layer } }).collect();
-        Shot { rgb, keep, layer }
+        let names = self.objs.iter().map(|o| o.0.name).collect();
+        Shot { rgb, keep, layer, oid: self.oid.clone(), names }
     }
 
     /// objects that touch nothing and do not say why (sky and frame-edge objects count as anchored)

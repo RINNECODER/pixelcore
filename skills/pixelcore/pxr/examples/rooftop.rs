@@ -76,7 +76,7 @@ fn setup() -> (Setup, M, Look) {
     };
     s.finish(0.55);
     let look = Look {
-        ambient: 0.42, ambient_family: Some(f_sky), plane_depth: 22.0, soft: 0.5, max_lights: 64, mix_steps: 2, rim: 1.0,
+        ambient: 0.42, ambient_family: Some(f_sky), plane_depth: 22.0, soft: 0.5, max_lights: 256, mix_steps: 2, rim: 1.0,
         vanish: Some((W as f32 * 0.47, 112.0)),   // eye level of someone standing on the roof, looking out a little left of centre
         focal: Some(110.0), contact: 0.75, contact_reach: 7.0,
         // the moon is up and to the right, behind the city: sky light falls from above and behind, shadows come toward us

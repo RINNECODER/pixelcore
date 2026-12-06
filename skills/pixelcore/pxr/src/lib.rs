@@ -87,6 +87,33 @@ pub fn index_frame(shot: &Shot, pal: &[Rgb], lab: &[[f32; 3]], w: usize, h: usiz
     (idx, lone as f32 / (w * h) as f32)
 }
 
+/// temporal consistency: on a px that the same object holds through the window, a colour that appears for 1 or 2
+/// frames and then gives way to the colour it interrupted is a pop, not motion: it takes the surrounding colour.
+/// Lights, particles and fixed marks keep theirs. Circular over the loop, so the loop still closes.
+pub fn stabilise(frames: &mut [Vec<u8>], shots: &[Shot]) -> usize {
+    let nf = frames.len();
+    if nf < 4 { return 0; }
+    let n = frames[0].len();
+    let name = |k: usize, i: usize| { let o = shots[k].oid[i]; if o == frame::NONE { "" } else { shots[k].names[o as usize] } };
+    let src: Vec<Vec<u8>> = frames.to_vec();
+    let mut fixed = 0;
+    for k in 0..nf {
+        let (p, q, q2) = ((k + nf - 1) % nf, (k + 1) % nf, (k + 2) % nf);
+        for i in 0..n {
+            if shots[k].keep[i] { continue; }
+            let id = name(k, i);
+            if id.is_empty() || name(p, i) != id || name(q, i) != id { continue; }
+            let (a, b, c) = (src[p][i], src[k][i], src[q][i]);
+            if b == a { continue; }
+            // a 1-frame pop: before and after agree
+            if a == c { frames[k][i] = a; fixed += 1; continue; }
+            // a 2-frame pop: this and the next differ from the frames either side, which agree
+            if name(q2, i) == id && src[q2][i] == a && !shots[q].keep[i] { frames[k][i] = a; frames[q][i] = a; fixed += 2; }
+        }
+    }
+    fixed
+}
+
 fn rgb_of(pal: &[Rgb], idx: &[u8], scale: usize, w: usize, h: usize) -> Vec<u8> {
     let mut out = vec![0u8; w * h * scale * scale * 3];
     for y in 0..h * scale { for x in 0..w * scale { let c = pal[idx[(y / scale) * w + x / scale] as usize]; let o = (y * w * scale + x) * 3; out[o..o + 3].copy_from_slice(&c); } }
@@ -110,6 +137,7 @@ pub fn run<F: Fn(&mut Frame) + Sync>(cfg: Config, setup: &Setup, scene: F) {
     for name in f0.unjointed_people() { fails.push(format!("people: \"{name}\" is a person drawn without pxr::body: draw it with Frame::body, or mark it .stylised(\"why\") if the brief wants another kind of figure")); }
     for name in f0.unsupported() { fails.push(format!("support: \"{name}\" touches nothing: connect it, or mark it .floats(\"why\")")); }
     let layers: Vec<Layer> = f0.layers.clone();
+    let names0: Vec<&'static str> = f0.objs.iter().map(|o| o.0.name).collect();
     let t0 = Instant::now();
     let shots: Vec<Shot> = if still { vec![f0.render()] } else { (0..nf).into_par_iter().map(|f| build(f).render()).collect() };
     let ms = t0.elapsed().as_secs_f32() * 1000.0;
@@ -134,6 +162,34 @@ pub fn run<F: Fn(&mut Frame) + Sync>(cfg: Config, setup: &Setup, scene: F) {
         println!("loop: seam {} px against the largest step {} px; t = loop gives {} px different from frame 0", steps[nf - 1], worst, diff);
         if diff > 0 { fails.push(format!("loop: the frame one loop later differs from frame 0 by {diff} px: drive motion with pxr::phase(t, seconds, cycles)")); }
         if worst == 0 { fails.push("motion: every frame is the same".into()); }
+        let popped = stabilise(&mut frames, &shots);
+        println!("consistency: {popped} px pops (1–2 frame flickers on still surfaces) settled");
+        // consistency: how often each px changes over the loop, credited to frame 0's object there
+        let n = cfg.w * cfg.h;
+        let mut changes = vec![0u32; n];
+        for k in 0..nf { let (a, b) = (&frames[k], &frames[(k + 1) % nf]); for i in 0..n { if a[i] != b[i] { changes[i] += 1; } } }
+        let mut per: HashMap<&str, (u64, u64)> = HashMap::new();
+        for i in 0..n {
+            let o = shots[0].oid[i];
+            let name = if o == frame::NONE { "(empty)" } else { names0[o as usize] };
+            let e = per.entry(name).or_default();
+            e.0 += changes[i] as u64; e.1 += 1;
+        }
+        let mut rows: Vec<(&str, f32, u64)> = per.into_iter().map(|(k, (c, p))| (k, c as f32 / p as f32, p)).collect();
+        rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+        println!("changes per px over the loop ({} frames), by object:", nf);
+        for (name, mean, px) in rows.iter().take(14) { println!("  {:>6.1}  {name} ({px} px)", mean); }
+        // a heat map: black never changes, white changes every frame
+        let mut heat = vec![0u8; cfg.w * scale * cfg.h * scale * 3];
+        for y in 0..cfg.h * scale { for x in 0..cfg.w * scale {
+            let v = (changes[(y / scale) * cfg.w + x / scale] as f32 / nf as f32 * 255.0).min(255.0) as u8;
+            let o = (y * cfg.w * scale + x) * 3;
+            heat[o..o + 3].copy_from_slice(&[v, v, v]);
+        } }
+        let file = std::fs::File::create(format!("{out}.changes.png")).expect("png");
+        let mut e = png::Encoder::new(std::io::BufWriter::new(file), (cfg.w * scale) as u32, (cfg.h * scale) as u32);
+        e.set_color(png::ColorType::Rgb); e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&heat).unwrap();
     }
     // files
     let save_png = |path: &str, data: &[u8], color: png::ColorType| {
@@ -186,6 +242,17 @@ pub fn run<F: Fn(&mut Frame) + Sync>(cfg: Config, setup: &Setup, scene: F) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_one_frame_pop_on_a_still_surface_settles_but_motion_stays() {
+        let shot = |o: u16| Shot { rgb: vec![[0; 3]; 2], keep: vec![false; 2], layer: vec![0; 2], oid: vec![o, 0], names: vec!["wall", "car"] };
+        let shots: Vec<Shot> = (0..6).map(|k| shot(if k == 3 { 1 } else { 0 })).collect();
+        // px 0: wall throughout except frame 3 (a car passes): its colour change there is motion
+        // px 1: wall throughout, colour 5 pops in frame 1 only
+        let mut frames: Vec<Vec<u8>> = vec![vec![1, 2], vec![1, 5], vec![1, 2], vec![9, 2], vec![1, 2], vec![1, 2]];
+        stabilise(&mut frames, &shots);
+        assert_eq!(frames[1][1], 2, "the pop settles");
+        assert_eq!(frames[3][0], 9, "a different object passing is kept");
+    }
     #[test]
     fn the_palette_keeps_a_rare_accent() {
         let mut f: Vec<Rgb> = vec![];
