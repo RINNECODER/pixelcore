@@ -231,7 +231,7 @@ export function paletteRows(/** @type {any} */ S, /** @type {number[][]} */ fams
 
 // ---------------------------------------------------------------- packing into textures
 export function pack(/** @type {any} */ S) {
-  const lights = lightSamples(S), fams = lightFamilies(lights), { rows, rowOf, skyRow } = paletteRows(S, fams);
+  const lights = lightSamples(S), fams = sceneFamilies(S), { rows, rowOf, skyRow } = paletteRows(S, fams);
   const np = S.prims.length, PRIMS = new Float32Array(Math.ceil((np * 5) / TEX_W) * TEX_W * 4 || TEX_W * 4);
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   S.prims.forEach((p, i) => {
@@ -298,3 +298,7 @@ export function aabb(/** @type {any} */ p) {
   else ext = [p.bound, p.bound, p.bound];
   return [p.pos.map((v, k) => v - ext[k]), p.pos.map((v, k) => v + ext[k])];
 }
+
+/** the light families from every glowing material the scene defines (used or not this frame): the palette never
+ *  changes when a beacon blinks or a tube flickers */
+export const sceneFamilies = (/** @type {any} */ S) => lightFamilies(S.mats.filter((/** @type {any} */ m) => m.emit && m.power > 0).map((/** @type {any} */ m) => ({ rgb: linHex(m.emit), w: 1 })));

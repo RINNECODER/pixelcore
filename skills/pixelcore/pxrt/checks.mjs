@@ -1,7 +1,7 @@
 // pxrt/checks — what a scene must hold before a frame is rendered, and what each rendered frame must hold.
 // Every failure names the thing, the rule and the fix. `node checks.mjs <scene.js>` runs the scene rules alone.
 import fs from 'node:fs';
-import { buildFrame, primDist, aabb, lightSamples, lightFamilies, paletteRows } from './scene.js';
+import { buildFrame, primDist, aabb, lightSamples, sceneFamilies, paletteRows } from './scene.js';
 
 const BANNED_SRC = [
   [/\b(TODO|FIXME|XXX|HACK)\b/, 'an unfinished marker'],
@@ -59,7 +59,7 @@ export function checkScene(/** @type {string} */ file, /** @type {(S: any) => vo
   const L = lightSamples(S0), srcs = new Set(L.map((l) => S0.prims[l.src]?.mat.name));
   for (const m of S0.mats) if (m.power > 0 && m.used && !srcs.has(m.name) && m.glows) notes.push(`material "${m.name}": glows but no light sample survived the merge (too weak beside the others)`);
   if (!L.length) fails.push('light: nothing emits: the scene is lit by the sky alone; give its sources (lamps, signs, windows, screens) emissive materials');
-  const fams = lightFamilies(L), { rows } = paletteRows(S0, fams);
+  const fams = sceneFamilies(S0), { rows } = paletteRows(S0, fams);
   const pal = new Set(rows.flat().map((c) => c.map((v) => Math.round(v * 255)).join(',')));
   if (pal.size > 1024) fails.push(`palette: ${pal.size} colours (max 1024): fewer materials, shorter ramps or fewer light colours`);
   notes.push(`${S0.prims.length} primitives, ${S0.mats.length} materials, ${L.length} light samples in ${fams.length} light families, palette ${pal.size} colours`);
