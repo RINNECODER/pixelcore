@@ -50,9 +50,14 @@ pub struct Obj {
     pub floats: Option<&'static str>,
     /// it stands on a floor at this screen row and casts a drop shadow onto it
     pub ground: Option<i32>,
+    /// drawn by `body()` (a jointed figure)
+    pub body: bool,
+    /// a figure deliberately drawn another way (blocky, iconic, a pictogram): say why
+    pub stylised: Option<&'static str>,
 }
 impl Obj {
-    pub fn new(name: &'static str, mat: MatId, plane: u8) -> Self { Obj { name, mat, plane, cast: true, floats: None, ground: None } }
+    pub fn new(name: &'static str, mat: MatId, plane: u8) -> Self { Obj { name, mat, plane, cast: true, floats: None, ground: None, body: false, stylised: None } }
+    pub fn stylised(mut self, why: &'static str) -> Self { self.stylised = Some(why); self }
     pub fn floats(mut self, why: &'static str) -> Self { self.floats = Some(why); self }
     pub fn ground(mut self, y: i32) -> Self { self.ground = Some(y); self }
     pub fn no_cast(mut self) -> Self { self.cast = false; self }
@@ -594,5 +599,18 @@ impl<'s> Frame<'s> {
             for j in [i - 1, i + 1, i - w, i + w] { if self.oid[j] != NONE && self.oid[j] != o && !self.setup.mat(self.mat[j]).opts.unlit { touched[o as usize] = true; } }
         }
         self.objs.iter().enumerate().filter(|(k, (o, b))| b[0] <= b[2] && !touched[*k] && o.floats.is_none() && !self.setup.mat(o.mat).opts.unlit).map(|(_, (o, _))| o.name).collect()
+    }
+    /// objects named as people that were not drawn with `body()` and not marked `.stylised(why)`
+    pub fn unjointed_people(&self) -> Vec<&'static str> {
+        const PEOPLE: [&str; 16] = ["person", "people", "figure", "human", "man", "woman", "child", "kid", "pedestrian", "player", "character", "worker", "guard", "girl", "boy", "crowd"];
+        let mut out: Vec<&'static str> = vec![];
+        for (o, b) in &self.objs {
+            if b[0] > b[2] || o.body || o.stylised.is_some() || out.contains(&o.name) { continue; }
+            if !o.name.split(|c: char| !c.is_alphanumeric()).any(|w| PEOPLE.contains(&w.to_lowercase().as_str())) { continue; }
+            // another part of the same figure (same name) drawn by body() or marked stylised covers it
+            if self.objs.iter().any(|(p, _)| p.name == o.name && (p.body || p.stylised.is_some())) { continue; }
+            out.push(o.name);
+        }
+        out
     }
 }

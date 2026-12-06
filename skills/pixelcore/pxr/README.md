@@ -9,7 +9,7 @@ cargo run --release --example rooftop -- --out ~/work/rooftop [--still] [--scale
 ```
 
 This writes `<out>.png`, and unless `--still`, `<out>.gif` (exact palette) and `<out>.mp4`. Then it prints the checks and
-exits 1 on any FAIL. The rooftop example renders 144 frames at 384×216 in about 0.4 s (2.7 ms per frame on 18 threads).
+exits 1 on any FAIL. `--scale n` (default 4) is a whole-number upscale for all three files. The rooftop example renders 144 frames at 384×216 in about 0.4 s (2.7 ms per frame on 18 threads).
 
 ## Rules for the AI writing a scene
 
@@ -26,6 +26,10 @@ exits 1 on any FAIL. The rooftop example renders 144 frames at 384×216 in about
 6. **Loops close.** Drive every motion with `pxr::phase(t, seconds, cycles)`. The check renders t = one loop and requires
    it to match frame 0 exactly.
 7. **Seeded layout.** Use `pxr::Rng`, never time or system randomness.
+8. **People are jointed figures.** Draw every person with `Frame::body`, which builds them from a skeleton with tapered
+   limbs, knees and elbows, a shaped torso, neck, head, hands, feet and clothes. A figure the brief wants drawn another
+   way (blocky, a pictogram, a chibi) is allowed: mark it `Obj::stylised("why")`. Objects named as people (figure,
+   person, man, woman, kid, guard and so on) without either fail the check.
 
 ## API
 
@@ -47,6 +51,15 @@ exits 1 on any FAIL. The rooftop example renders 144 frames at 384×216 in about
     tint_share, max_lights, floor_squash }`. These are scene decisions, chosen by the scene too. `sky_dir` is where the
     sky light comes from (z < 0 behind the scene, so shadows fall toward the viewer). Faces turned to it take more light,
     so a front, a side and a top read as three values.
+- People: `body(Obj, x, ground, &Build, &Outfit, Facing, &Pose) -> Joints`.
+  - `Build { height, heads, shoulders, hips, girth }` sets proportions; `heads` is the height in head heights.
+  - `Outfit { skin, hair, top, bottom, shoes, skirt, head: Hair | Hood | Bare }` takes scene materials; `skirt` is a
+    coat or dress length in leg lengths.
+  - `Facing::{Front, Back, Left, Right}`.
+  - `Pose { thigh, knee, upper, elbow, bob, sway }` takes angles in degrees; `Pose::stand()` and
+    `Pose::walk(phase, stride)` are starting points.
+  - `Joints` returns the hands, the head and the crown, to attach props.
+  - `capsule` and `rounded_poly` are the round-normal shapes it is built from; use them for limbs, pipes and tails.
 - Light model:
   - Emitters are sampled every `spacing` px. Falloff is a softened inverse square that reaches zero at `reach`.
   - Shadows, all 2D shapes:

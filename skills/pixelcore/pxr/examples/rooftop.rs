@@ -18,7 +18,7 @@ const FLOOR: i32 = 158;
 
 struct M { sky: MatId, cloud: MatId, far: MatId, mid: MatId, near: MatId, win_warm: MatId, win_cool: MatId, beacon: MatId,
     screen: MatId, holo: MatId, holo_dim: MatId, car: MatId, tail: MatId, head: MatId, concrete: MatId, floor: MatId, steel: MatId,
-    rust: MatId, brick: MatId, wood: MatId, coat: MatId, skin: MatId, canopy: MatId, pink: MatId, cyan: MatId, amber: MatId,
+    rust: MatId, brick: MatId, wood: MatId, coat: MatId, trousers: MatId, skin: MatId, canopy: MatId, pink: MatId, cyan: MatId, amber: MatId,
     vend: MatId, rain: MatId, crate_: MatId, cable: MatId, moon: MatId, sign_back: MatId }
 
 fn setup() -> (Setup, M, Look) {
@@ -58,6 +58,7 @@ fn setup() -> (Setup, M, Look) {
         wood: s.material("tank-staves", &ramp([0.2, 0.04, 330.0], [0.66, 0.08, 60.0], 5, Some(0.09)), MatOpts { outline: true, ..o }),
         crate_: s.material("crate-ply", &ramp([0.24, 0.04, 320.0], [0.75, 0.07, 70.0], 5, Some(0.08)), MatOpts { outline: true, ..o }),
         coat: s.material("wax-coat", &ramp([0.14, 0.03, 260.0], [0.52, 0.05, 220.0], 5, Some(0.05)), MatOpts { shine: 0.7, outline: true, ..o }),
+        trousers: s.material("wool-trousers", &ramp([0.15, 0.03, 290.0], [0.46, 0.04, 260.0], 4, None), MatOpts { outline: true, ..o }),
         skin: s.material("skin", &ramp([0.36, 0.06, 20.0], [0.76, 0.07, 55.0], 3, None), MatOpts { outline: true, ..o }),
         canopy: s.material("umbrella", &ramp([0.18, 0.03, 250.0], [0.55, 0.05, 210.0], 4, None), MatOpts { shine: 0.9, outline: true, ..o }),
         cable: s.material("rubber-cable", &ramp([0.12, 0.02, 280.0], [0.34, 0.03, 280.0], 3, None), o),
@@ -298,40 +299,27 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     let cab = f.obj(Obj::new("sign-cable", m.cable, 5));
     let mut prev = (294, 92);
     for k in 1..=8 { let u = k as f32 / 8.0; let p = ((294.0 - u * 26.0) as i32, (92.0 + u * 40.0 + (u * std::f32::consts::PI).sin() * 6.0) as i32); f.line(cab, prev.0, prev.1, p.0, p.1, 1, FRONT); prev = p; }
-    // ---------------- the figure under a clear umbrella (plane 6), facing the city: the focal point
-    // drawn in local units (1 = 1 px at s = 1), scaled by s; the coat's hem moves with the wind
-    let (s, px, gy) = (1.8f32, 172.0f32, (FLOOR + 40) as f32);
-    let p = |x: f32, y: f32| (px + x * s, gy - y * s);
+    // ---------------- the figure under a clear umbrella (plane 6), seen from behind, facing the city: the focal point
+    let (px, gy) = (172.0f32, (FLOOR + 40) as f32);
     let wind = (ph(2) * std::f32::consts::TAU).sin();
     let tilt = (ph(1) * std::f32::consts::TAU).sin() * 1.2;
-    let boots = f.obj(Obj::new("boots", m.cable, 6).ground(gy as i32));
-    for bx in [-3.5f32, 1.0] { let (a, b) = p(bx, 2.0); f.rect(boots, a as i32, b as i32, (3.0 * s) as i32, (2.0 * s) as i32, FRONT); }
-    let body = f.obj(Obj::new("figure", m.coat, 6).ground(gy as i32));
-    for lx in [-2.5f32, 2.0] { let (a, b) = p(lx - 1.0, 10.0); f.rect(body, a as i32, b as i32, (2.0 * s) as i32, (8.0 * s) as i32, Form::CylV(px + lx * s, s)); }
-    // the coat: shoulders to a flared hem that the wind pushes left
-    let hem = wind * 1.5;
-    let coat = [p(-4.5, 27.0), p(4.5, 27.0), p(5.5, 22.0), p(6.5 - hem * 0.3, 9.0), p(5.0 - hem, 8.0), p(-6.5 - hem, 8.5), p(-6.0 - hem * 0.5, 20.0), p(-5.0, 25.0)];
-    f.poly(body, &coat, Form::CylV(px, 6.0 * s));
-    // the hood and head, turned a little toward the sign
-    let (hx, hy) = p(0.3, 30.5);
-    f.ellipse(body, hx, hy, 3.6 * s, 3.9 * s, Form::Sphere(hx, hy, 3.9 * s));
-    // the arm up to the umbrella's handle
-    let (a0, a1) = (p(4.0, 25.0), p(6.5, 31.0));
-    f.line(body, a0.0 as i32, a0.1 as i32, a1.0 as i32, a1.1 as i32, (1.6 * s) as i32, RIGHT);
-    let belt = gy - 17.0 * s;
-    let seam = px - 0.5 * s;
-    f.pattern(body, move |x, y, _, _| if (y as f32 - belt).abs() < 0.5 * s { Px::Step(-1) } else if (x as f32 - seam).abs() < 0.5 && (y as f32) > belt { Px::Step(-1) } else { Px::Keep });
-    let face = f.obj(Obj::new("face", m.skin, 6));
-    let (fx, fy) = p(3.0, 30.5);
-    f.rect(face, fx as i32, fy as i32, (1.0 * s) as i32, (2.0 * s) as i32, RIGHT);
-    // the umbrella: shaft, a dome lit as a ball, ribs, an LED rim
+    let mut pose = Pose::stand();
+    pose.upper[1] = 140.0;          // the right arm up, holding the umbrella's shaft
+    pose.elbow[1] = -40.0;         // forearm straight up from the elbow
+    pose.upper[0] = -6.0;
+    pose.sway = -1.5 * wind;        // the coat's hem in the wind
+    let build = Build { height: 66.0, heads: 7.0, shoulders: 0.12, hips: 0.1, girth: 1.0 };
+    let outfit = Outfit { skin: m.skin, hair: m.coat, top: m.coat, bottom: m.trousers, shoes: m.cable, skirt: 0.62, head: Head::Hood };
+    let j = f.body(Obj::new("figure", m.coat, 6).ground(gy as i32), px, gy, &build, &outfit, Facing::Back, &pose);
+    // the umbrella: shaft from the hand, a dome lit as a ball, ribs, an LED rim
     let um = f.obj(Obj::new("umbrella", m.canopy, 6));
-    let (ux, uy) = (px + (7.0 + tilt) * s, gy - 46.0 * s);
-    let r = 17.0 * s;
-    f.line(um, a1.0 as i32, a1.1 as i32, ux as i32, uy as i32, 1, FRONT);
-    let dome: Vec<(f32, f32)> = (0..=16).map(|k| { let a = std::f32::consts::PI * k as f32 / 16.0; (ux - r * a.cos(), uy + 3.0 * s - r * 0.55 * a.sin()) }).collect();
-    f.poly(um, &dome, Form::Sphere(ux, uy + 3.0 * s, r));
-    let rib_y = uy + 3.0 * s;
+    let hand = j.hand[1];
+    let (ux, uy) = (hand.0 + tilt, j.crown - 12.0);
+    let r = 30.0;
+    f.line(um, hand.0 as i32, hand.1 as i32, ux as i32, uy as i32, 1, FRONT);
+    let dome: Vec<(f32, f32)> = (0..=16).map(|k| { let a = std::f32::consts::PI * k as f32 / 16.0; (ux - r * a.cos(), uy + 5.0 - r * 0.55 * a.sin()) }).collect();
+    f.poly(um, &dome, Form::Sphere(ux, uy + 5.0, r));
+    let rib_y = uy + 5.0;
     f.pattern(um, move |x, y, _, _| { let dx = (x as f32 - ux) / r; if (y as f32) < rib_y - 1.0 && ((dx * 3.0).fract().abs() < 0.08) { Px::Step(-1) } else { Px::Keep } });
     let rim = f.obj(Obj::new("umbrella-led", m.cyan, 6));
     f.line(rim, (ux - r) as i32, rib_y as i32, (ux + r) as i32, rib_y as i32, 1, FRONT);

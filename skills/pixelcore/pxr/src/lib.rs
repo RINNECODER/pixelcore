@@ -1,8 +1,10 @@
 //! pxr — hand-pixeled 16-bit scenes with computed light. See README.md for the rules a scene follows.
+pub mod body;
 pub mod color;
 pub mod frame;
 pub mod setup;
 
+pub use body::{Build, Facing, Head, Joints, Outfit, Pose};
 pub use color::{hex, mix, oklch, ramp, Rgb};
 pub use frame::{Form, Frame, Light, Look, Obj, Px, FRONT, LEFT, RIGHT, TOP, UNDER};
 pub use setup::{Emit, MatId, MatOpts, Setup};
@@ -40,7 +42,7 @@ pub fn run<F: Fn(&mut Frame) + Sync>(cfg: Config, setup: &Setup, scene: F) {
     let args: Vec<String> = std::env::args().collect();
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let out = opt("--out").unwrap_or_else(|| "out/scene".into());
-    let scale: usize = opt("--scale").and_then(|s| s.parse().ok()).unwrap_or(3);
+    let scale: usize = opt("--scale").and_then(|s| s.parse().ok()).unwrap_or(4);   // whole-number upscale for every file
     let still = args.iter().any(|a| a == "--still");
     if let Some(d) = std::path::Path::new(&out).parent() { std::fs::create_dir_all(d).ok(); }
     let nf = cfg.fps * cfg.seconds;
@@ -48,6 +50,7 @@ pub fn run<F: Fn(&mut Frame) + Sync>(cfg: Config, setup: &Setup, scene: F) {
     let mut fails: Vec<String> = vec![];
     // checks on frame 0's objects
     let f0 = build(0);
+    for name in f0.unjointed_people() { fails.push(format!("people: \"{name}\" is a person drawn without pxr::body: draw it with Frame::body, or mark it .stylised(\"why\") if the brief wants another kind of figure")); }
     for name in f0.unsupported() { fails.push(format!("support: \"{name}\" touches nothing: connect it, or mark it .floats(\"why\")")); }
     let t0 = Instant::now();
     let rendered: Vec<(Vec<u8>, f32)> = if still { vec![f0.render_stats()] } else { (0..nf).into_par_iter().map(|f| build(f).render_stats()).collect() };
@@ -76,7 +79,7 @@ pub fn run<F: Fn(&mut Frame) + Sync>(cfg: Config, setup: &Setup, scene: F) {
     };
     save_png(&format!("{out}.png"), &frames[0]);
     if !still {
-        let gs = 2usize;
+        let gs = scale;
         let file = std::fs::File::create(format!("{out}.gif")).expect("gif");
         let pal: Vec<u8> = setup.pal.iter().flatten().copied().collect();
         let mut enc = gif::Encoder::new(std::io::BufWriter::new(file), (cfg.w * gs) as u16, (cfg.h * gs) as u16, &pal).unwrap();
