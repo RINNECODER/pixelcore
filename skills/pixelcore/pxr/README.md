@@ -43,8 +43,10 @@ exits 1 on any FAIL. The rooftop example renders 144 frames at 384×216 in about
   - Each shape takes a `Form` (`FRONT`, `TOP`, `RIGHT`, `LEFT`, `UNDER`, `Sphere`, `CylV`, `CylH`), which gives its true
     surface direction.
   - `pattern(id, |x, y, u, v| Px::Step(n) | Px::Mat(m, step) | Px::Keep)` lays texture in the object's own `u, v`.
-  - `look: Look { ambient, ambient_family, plane_depth, soft, tint_share, max_lights, floor_squash }`. These are scene
-    decisions, chosen by the scene too.
+  - `look: Look { ambient, ambient_family, sky_dir, contact, contact_reach, vanish, focal, plane_depth, soft,
+    tint_share, max_lights, floor_squash }`. These are scene decisions, chosen by the scene too. `sky_dir` is where the
+    sky light comes from (z < 0 behind the scene, so shadows fall toward the viewer). Faces turned to it take more light,
+    so a front, a side and a top read as three values.
 - Light model:
   - Emitters are sampled every `spacing` px. Falloff is a softened inverse square that reaches zero at `reach`.
   - Shadows, all 2D shapes:
