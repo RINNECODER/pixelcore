@@ -12,7 +12,16 @@ A method and the machinery for lit, layered, living pixel art: a WebGL2 engine w
 (`assets/engine/`), a first page per deliverable (`assets/pages/`), Node scripts that plan, capture and check
 (`scripts/`), references (`references/`) and a gallery (`assets/gallery/`). The engine is mechanism: it ships
 no subject, palette or layout. You compose every work from primitives, from the user's brief. **The brief always wins**
-over anything here. Paths are relative to this skill's folder (`${CLAUDE_SKILL_DIR}`), written `$S` in commands.
+over anything here.
+
+**Traced scenes (`pxrt/`).** A scene with deep space, many local lights, round or turning machinery, or a user who
+says the light is inconsistent: build it in `pxrt/` instead (read `pxrt/README.md` first). There every part is 3D
+geometry, every light is an emissive part, shadows, occlusion, glow and reflections are ray traced, and the result is
+snapped to per-material palette rows. Its checks refuse placeholders, light without a source, floating parts,
+unclosed loops and visible pops before a frame is rendered. The rest of this file is the 2D layered engine; it
+still applies to games, characters, UI and flat side-on art.
+
+Paths are relative to this skill's folder (`${CLAUDE_SKILL_DIR}`), written `$S` in commands.
 
 ## What a frame is
 
