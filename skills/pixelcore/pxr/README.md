@@ -36,7 +36,10 @@ exits 1 on any FAIL. The rooftop example renders 144 frames at 384×216 in about
 - Colour: `oklch(l, c, h)`, `ramp(from_lch, to_lch, steps, peak_chroma)`, `mix`, `hex`.
 - `Frame`, built per frame by the closure passed to `run`:
   - `obj(Obj::new(name, mat, plane).ground(y).floats(why).no_cast()) -> id`
-  - Shapes: `rect`, `ellipse`, `poly`, `line`, and `block` (a front, a top and a side in cabinet view).
+  - Shapes: `rect`, `ellipse`, `poly`, `line`, and `block` (a front face, extruded).
+  - `extrude(id, d)` gives everything the object holds a depth: its silhouette sweeps toward `look.vanish`, and the swept
+    px become side faces or tops/undersides with their true directions. A box left of the vanishing point shows its right
+    side; one below it shows its top. Call it after the shapes, before the pattern.
   - Each shape takes a `Form` (`FRONT`, `TOP`, `RIGHT`, `LEFT`, `UNDER`, `Sphere`, `CylV`, `CylH`), which gives its true
     surface direction.
   - `pattern(id, |x, y, u, v| Px::Step(n) | Px::Mat(m, step) | Px::Keep)` lays texture in the object's own `u, v`.
@@ -44,7 +47,13 @@ exits 1 on any FAIL. The rooftop example renders 144 frames at 384×216 in about
     decisions, chosen by the scene too.
 - Light model:
   - Emitters are sampled every `spacing` px. Falloff is a softened inverse square that reaches zero at `reach`.
-  - Shadows: plane crossings, a march within the same plane, and drop shadows onto `ground` rows.
-  - Light value becomes a ramp step, with a narrow 2 px Bayer band between steps.
+  - Shadows, all 2D shapes:
+    - each light casts across planes (a plane-crossing test); a light on the same plane marches along it.
+    - grounded objects throw solid drop shadows onto the floor, from each light and from the sky (`sky_dir`).
+    - contact shadow: sky light is lost under and beside nearer things, and under a slab on the same plane.
+  - A fold between two faces of one object gets a one-step bevel on the face turned to the sky.
+  - Light value becomes one ramp step per flat area; only the border between two steps is dithered (2 px cells).
   - A surface takes the dominant light's tint, glow rings surround emitters, and silhouette edges catch rim light.
   - Then come a selective outline and a lone-pixel cleanup.
+
+Debug a pixel: `PXR_PROBE=x,y cargo run --release --example rooftop -- --still` prints which object holds it, its plane and its normal.

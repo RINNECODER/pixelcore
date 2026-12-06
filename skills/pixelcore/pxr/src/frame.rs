@@ -68,7 +68,7 @@ pub struct Look {
     pub ambient_family: Option<usize>,
     /// px of depth between two planes, for light direction and falloff
     pub plane_depth: f32,
-    /// width of the dither band between two ramp steps (0 hard bands, 0.5 widest)
+    /// share of the border row between two steps that takes the brighter step (0 hard edges, 0.5 a half dither)
     pub soft: f32,
     /// how lit a pixel must be by one light before it takes that light's tint (0–1 share)
     pub tint_share: f32,
@@ -76,9 +76,20 @@ pub struct Look {
     pub max_lights: usize,
     /// drop shadows: how flat a shadow lies on the floor (0 a line, 1 as tall as the object)
     pub floor_squash: f32,
+    /// where receding sides point (one-point view), px; None: the frame's centre
+    pub vanish: Option<(f32, f32)>,
+    /// an extrusion of depth d shows d px of side at this distance from the vanishing point; None: half the width
+    pub focal: Option<f32>,
+    /// where the sky light comes from (x right, y up, z toward the viewer): faces turned to it take more of it,
+    /// so a front, a side and a top read as three values
+    pub sky_dir: [f32; 3],
+    /// contact shadow: how much of the sky light a pixel loses when things sit above or against it (0–1)
+    pub contact: f32,
+    /// how far that reaches, px
+    pub contact_reach: f32,
 }
 impl Default for Look {
-    fn default() -> Self { Look { ambient: 0.3, ambient_family: None, plane_depth: 24.0, soft: 0.18, tint_share: 0.45, max_lights: 64, floor_squash: 0.3 } }
+    fn default() -> Self { Look { ambient: 0.3, ambient_family: None, plane_depth: 24.0, soft: 0.18, tint_share: 0.45, max_lights: 64, floor_squash: 0.3, vanish: None, focal: None, sky_dir: [0.0, 1.0, 0.0], contact: 0.6, contact_reach: 6.0 } }
 }
 
 pub struct Frame<'s> {
@@ -158,12 +169,56 @@ impl<'s> Frame<'s> {
             if e2 <= dx { err += dx; y += sy; }
         }
     }
-    /// a box in cabinet view: its front, a top face going up-right by `d` px, and the right side
+    /// a box: its front face, extruded `d` deep (see `extrude`)
     pub fn block(&mut self, id: u16, x: i32, y: i32, w: i32, h: i32, d: i32) {
-        let dd = d as f32;
-        self.poly(id, &[(x as f32, y as f32), (x as f32 + dd, y as f32 - dd * 0.5), ((x + w) as f32 + dd, y as f32 - dd * 0.5), ((x + w) as f32, y as f32)], TOP);
-        self.poly(id, &[((x + w) as f32, y as f32), ((x + w) as f32 + dd, y as f32 - dd * 0.5), ((x + w) as f32 + dd, (y + h) as f32 - dd * 0.5), ((x + w) as f32, (y + h) as f32)], RIGHT);
         self.rect(id, x, y, w, h, FRONT);
+        self.sweep(id, [x, y, x + w - 1, y + h - 1], &|_, _| true, d);
+    }
+    fn vanish(&self) -> (f32, f32) { self.look.vanish.unwrap_or((self.w as f32 / 2.0, self.h as f32 / 2.0)) }
+    /// give everything the object holds so far a depth of `d`: its silhouette sweeps toward the vanishing point,
+    /// and the swept px become side faces (a left/right side or a top/underside, each with its true direction, so
+    /// lights shade them apart from the front). Call it after the object's shapes, before its pattern.
+    pub fn extrude(&mut self, id: u16, d: i32) {
+        let b = self.objs[id as usize].1;
+        if b[0] > b[2] { return; }
+        self.sweep(id, b, &|_, _| true, d);
+    }
+    /// sweep the px inside box `b` that `inside` accepts (and the object holds) toward the vanishing point
+    fn sweep(&mut self, id: u16, b: [i32; 4], inside: &dyn Fn(i32, i32) -> bool, d: i32) {
+        let b = [b[0].max(0), b[1].max(0), b[2].min(self.w as i32 - 1), b[3].min(self.h as i32 - 1)];
+        if b[0] > b[2] || b[1] > b[3] || d <= 0 { return; }
+        let (vx, vy) = self.vanish();
+        let f = self.look.focal.unwrap_or(self.w as f32 / 2.0);
+        let plane = self.objs[id as usize].0.plane;
+        let (bw, bh) = ((b[2] - b[0] + 1) as usize, (b[3] - b[1] + 1) as usize);
+        let front: Vec<bool> = (0..bw * bh).map(|k| { let (x, y) = (b[0] + (k % bw) as i32, b[1] + (k / bw) as i32); self.oid[y as usize * self.w + x as usize] == id && inside(x, y) }).collect();
+        let is_front = |x: i32, y: i32| x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && front[(y - b[1]) as usize * bw + (x - b[0]) as usize];
+        let mut side: Vec<(i32, i32, [f32; 3])> = vec![];
+        for y in b[1]..=b[3] { for x in b[0]..=b[2] {
+            if !is_front(x, y) { continue; }
+            let (ox, oy) = ((vx - x as f32 - 0.5) * d as f32 / f, (vy - y as f32 - 0.5) * d as f32 / f);
+            let len = ox.abs().max(oy.abs()).round() as i32;
+            if len == 0 { continue; }
+            let (sx, sy) = (if ox.abs() >= 0.5 { ox.signum() as i32 } else { 0 }, if oy.abs() >= 0.5 { oy.signum() as i32 } else { 0 });
+            // only edges that face the sweep make a side: an outside neighbour in the sweep's direction
+            let ex = sx != 0 && !is_front(x + sx, y);
+            let ey = sy != 0 && !is_front(x, y + sy);
+            if !ex && !ey { continue; }
+            // the face we see: toward the vanishing point (a box left of it shows its right side; below it, its top)
+            let n = if ex && (!ey || ox.abs() >= oy.abs()) { [sx as f32, 0.0, 0.3] } else { [0.0, -sy as f32, 0.3] };
+            for k in 1..=len {
+                let t = k as f32 / len as f32;
+                side.push(((x as f32 + ox * t).round() as i32, (y as f32 + oy * t).round() as i32, n));
+            }
+        } }
+        for (x, y, n) in side {
+            if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 { self.cont[id as usize] = true; continue; }
+            if is_front(x, y) || self.oid[y as usize * self.w + x as usize] == id { continue; }
+            let i = y as usize * self.w + x as usize;
+            // sides lie behind the front: they never cover another object on this plane or a nearer one
+            if self.oid[i] != NONE && self.oid[i] != id && self.plane[i] >= plane { self.cont[id as usize] = true; continue; }
+            self.put(id, x, y, Form::Flat(n));
+        }
     }
     /// run a pattern over every pixel the object holds: `f(x, y, u, v)` with u, v from the object's top-left
     pub fn pattern(&mut self, id: u16, f: impl Fn(i32, i32, i32, i32) -> Px) {
@@ -220,18 +275,44 @@ impl<'s> Frame<'s> {
                 for y in b[1]..=b[3].min(g) { for x in b[0]..=b[2] {
                     let i = y as usize * self.w + x as usize;
                     if self.oid[i] as usize != oi { continue; }
+                    // this px and the one below it project to two floor points: fill between them, so the shadow is a solid shape
+                    let proj = |h: f32| (x as f32 + 0.5 + (x as f32 + 0.5 - l.x) * h / (lh - h), g as f32 + dir * h * self.look.floor_squash);
                     let h = (g - y) as f32;
-                    if h >= lh { continue; }
-                    let xs = x as f32 + (x as f32 - l.x) * h / (lh - h);
-                    let ys = g as f32 + dir * h * self.look.floor_squash;
-                    let (xi, yi) = (xs.round() as i32, ys.round() as i32);
-                    if xi < 0 || yi < 0 || xi >= self.w as i32 || yi >= self.h as i32 { continue; }
-                    for (ax, ay) in [(0, 0), (1, 0)] {
-                        let j = (yi + ay) as usize * self.w + (xi + ax).min(self.w as i32 - 1) as usize;
+                    if h >= lh - 0.5 { continue; }
+                    let (a, c) = (proj(h), proj((h - 1.0).max(0.0)));
+                    let n = (a.0 - c.0).abs().max((a.1 - c.1).abs()).ceil().max(1.0) as i32;
+                    for k in 0..=n {
+                        let t = k as f32 / n as f32;
+                        let (xi, yi) = ((a.0 + (c.0 - a.0) * t).floor() as i32, (a.1 + (c.1 - a.1) * t).floor() as i32);
+                        if xi < 0 || yi < 0 || xi >= self.w as i32 || yi >= self.h as i32 { continue; }
+                        let j = yi as usize * self.w + xi as usize;
                         if self.oid[j] as usize != oi && self.plane[j] <= o.plane { m[j] |= 1 << li; }
                     }
                 } }
             }
+        }
+        m
+    }
+    /// the sky light's cast shadows: each grounded object's mask laid along the floor, away from `sky_dir`
+    /// (a sky behind the scene, z < 0, throws shadows toward the viewer)
+    fn sky_shadows(&self) -> Vec<bool> {
+        let mut m = vec![false; self.w * self.h];
+        let sd = self.look.sky_dir;
+        if sd[1] <= 0.05 { return m; }
+        let (kx, ky) = (-sd[0] / sd[1], -sd[2] / sd[1] * self.look.floor_squash);
+        for (oi, (o, b)) in self.objs.iter().enumerate() {
+            let Some(g) = o.ground else { continue };
+            if !o.cast || b[0] > b[2] { continue; }
+            for y in b[1]..=b[3].min(g) { for x in b[0]..=b[2] {
+                if self.oid[y as usize * self.w + x as usize] as usize != oi { continue; }
+                let h = (g - y) as f32;
+                for hh in [h, (h - 0.5).max(0.0)] {
+                    let (xi, yi) = ((x as f32 + 0.5 + kx * hh).floor() as i32, (g as f32 + ky * hh).floor() as i32);
+                    if xi < 0 || yi < 0 || xi >= self.w as i32 || yi >= self.h as i32 { continue; }
+                    let j = yi as usize * self.w + xi as usize;
+                    if self.oid[j] as usize != oi && self.plane[j] <= o.plane { m[j] = true; }
+                }
+            } }
         }
         m
     }
@@ -250,7 +331,9 @@ impl<'s> Frame<'s> {
                 if self.plane[j] == p && self.oid[j] != l.src && self.oid[j] != NONE && self.objs[self.oid[j] as usize].0.cast { return true; }
             }
         }
-        // the pixel's own plane: march toward the light through the same plane
+        // the pixel's own plane: march toward the light through it, only for a light on this plane (a light in front
+        // leaves the plane at once, so a door set in a wall never shades the wall)
+        if (l.plane - zp).abs() >= 1.0 { return false; }
         let (dx, dy) = (l.x - x, l.y - y);
         let d = dx.hypot(dy);
         let n = (d / 2.0).min(60.0) as i32;
@@ -268,6 +351,16 @@ impl<'s> Frame<'s> {
     pub fn render_stats(mut self) -> (Vec<u8>, f32) {
         self.gather_lights();
         let drop = self.drop_shadows();
+        let sky_shade = self.sky_shadows();
+        // PXR_PROBE="x,y": which object holds that px, its plane and normal (debugging a scene)
+        if let Some((px, py)) = std::env::var("PXR_PROBE").ok().and_then(|s| { let v: Vec<usize> = s.split(',').filter_map(|p| p.trim().parse().ok()).collect(); (v.len() == 2).then(|| (v[0], v[1])) }) {
+            if self.f == 0 && px < self.w && py < self.h {
+                let i = py * self.w + px;
+                let o = self.oid[i];
+                let name = if o == NONE { "nothing" } else { self.objs[o as usize].0.name };
+                eprintln!("probe {px},{py}: {name} plane {} normal {:?}", self.plane[i], self.nrm[i]);
+            }
+        }
         let (w, h) = (self.w, self.h);
         let me = &self;
         // 1. light: per pixel a ramp step and the family that tints it
@@ -306,7 +399,30 @@ impl<'s> Frame<'s> {
                     nv = [nv[0] / ln, nv[1] / ln, nv[2] / ln];
                 }
             }
-            let amb = me.look.ambient * (0.6 + 0.4 * nv[1].max(-0.5));
+            // contact shadow: sky light is blocked by other casting things above or beside this px, on its plane or nearer
+            let occ = {
+                let r = me.look.contact_reach;
+                let (px_, py_) = ((i % w) as i32, (i / w) as i32);
+                let mut hit = 0.0;
+                let mut all = 0.0;
+                for (ax, ay, wt) in [(0.0, -1.0, 1.0), (-0.7, -0.7, 0.8), (0.7, -0.7, 0.8), (-1.0, 0.0, 0.5), (1.0, 0.0, 0.5)] {
+                    for s in [0.34f32, 0.67, 1.0] {
+                        let (qx, qy) = (px_ + (ax * r * s).round() as i32, py_ + (ay * r * s).round() as i32);
+                        all += wt;
+                        if qx < 0 || qy < 0 || qx as usize >= w || qy as usize >= h { continue; }
+                        let j = qy as usize * w + qx as usize;
+                        let oj = me.oid[j];
+                        // nearer planes press on it from any side; on its own plane only what sits straight above (a slab over a wall, not a door beside it)
+                        let near = me.plane[j] > me.plane[i] || (me.plane[j] == me.plane[i] && ax == 0.0);
+                        if oj != NONE && oj != me.oid[i] && near && me.objs[oj as usize].0.cast && me.emissive(j).is_none() { hit += wt / s; }
+                    }
+                }
+                (hit / all).min(1.0)
+            };
+            let sd = me.look.sky_dir;
+            let sl = (sd[0] * sd[0] + sd[1] * sd[1] + sd[2] * sd[2]).sqrt().max(1e-6);
+            let facing = (nv[0] * sd[0] + nv[1] * sd[1] + nv[2] * sd[2]) / sl;
+            let amb = me.look.ambient * (0.15 + 0.85 * facing.max(0.0)) * (1.0 - me.look.contact * occ) * if sky_shade[i] { 1.0 - me.look.contact } else { 1.0 };
             let mut fam = vec![0f32; me.setup.families.len().max(1)];
             if let Some(a) = me.look.ambient_family { fam[a] += amb; }
             let mut v = amb;
@@ -318,7 +434,7 @@ impl<'s> Frame<'s> {
                 if d > l.reach { continue; }
                 let ndl = (nv[0] * lv[0] + nv[1] * lv[1] + nv[2] * lv[2]) / d;
                 if ndl <= 0.0 { continue; }
-                let fall = (1.0 - d / l.reach).powi(2) / (1.0 + (d / (l.reach * 0.22)).powi(2));   // softened inverse square, zero at reach
+                let fall = (1.0 - d / l.reach).powi(2) / (1.0 + (d / (l.reach * 0.45)).powi(2));   // softened inverse square, zero at reach
                 let mut c = l.power * fall * ndl;
                 if mat.opts.shine > 0.0 {
                     let r = [2.0 * ndl * nv[0] - lv[0] / d, 2.0 * ndl * nv[1] - lv[1] / d, 2.0 * ndl * nv[2] - lv[2] / d];
@@ -331,11 +447,8 @@ impl<'s> Frame<'s> {
             }
             // value → a ramp step, the band between two steps dithered
             let s = v * (n - 1) as f32 + me.pat[i] as f32;
-            let k = s.floor();
-            let fr = s - k;
-            let soft = me.look.soft.max(1e-3);
-            let up = ((fr - (0.5 - soft)) / (2.0 * soft)).clamp(0.0, 1.0);
-            let step = (k as i32 + (bayer(i % w, i / w) < up) as i32).clamp(0, n - 1);
+            // flat areas of one step; the border between two steps is dithered after (step 1b)
+            let step = (s.round() as i32).clamp(0, n - 1);
             // the family that tints it: the one that gives most of the light, dithered at the share's edge
             let (bf, bc) = fam.iter().enumerate().fold((0, 0.0), |a, (j, c)| if *c > a.1 { (j, *c) } else { a });
             let share = if v > 1e-4 { bc / v } else { 0.0 };
@@ -345,6 +458,44 @@ impl<'s> Frame<'s> {
         }).collect();
         let mut step: Vec<i8> = lit.iter().map(|p| p.0).collect();
         let mut tint: Vec<i8> = lit.iter().map(|p| p.1).collect();
+        // 1b. where a lit area meets the next step up on the same object, its edge row takes the brighter step in
+        //     2 px dither cells: a hand-dithered border, never a dithered face. `soft` 0 turns it off.
+        if self.look.soft > 0.0 {
+            let src = step.clone();
+            for i in 0..w * h {
+                if lit[i].1 == -2 || self.mat[i] == NONE { continue; }
+                let (x, y) = (i % w, i / w);
+                let up = [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)].iter().any(|(ax, ay)| {
+                    let (nx, ny) = (x as i32 + ax, y as i32 + ay);
+                    if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h { return false; }
+                    let j = ny as usize * w + nx as usize;
+                    self.oid[j] == self.oid[i] && lit[j].1 != -2 && self.pat[j] == self.pat[i] && src[j] == src[i] + 1
+                });
+                if up && bayer(x, y) < self.look.soft.min(1.0) { step[i] += 1; }
+            }
+        }
+        // 1c. a fold between two faces of one object: the edge row of the face turned more to the sky catches it,
+        //     one step brighter (a pixel artist's bevel line; it is what makes a top read as a top)
+        {
+            let sd = self.look.sky_dir;
+            let face = |i: usize| { let n = self.nrm[i]; (n[0] as f32 * sd[0] + n[1] as f32 * sd[1] + n[2] as f32 * sd[2]) / 127.0 };
+            let src = step.clone();
+            for i in 0..w * h {
+                if lit[i].1 == -2 || self.mat[i] == NONE { continue; }
+                let (x, y) = (i % w, i / w);
+                let n0 = self.nrm[i];
+                let fold = [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)].iter().any(|(ax, ay)| {
+                    let (nx, ny) = (x as i32 + ax, y as i32 + ay);
+                    if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h { return false; }
+                    let j = ny as usize * w + nx as usize;
+                    if self.oid[j] != self.oid[i] || lit[j].1 == -2 { return false; }
+                    let n1 = self.nrm[j];
+                    let dot = (n0[0] as f32 * n1[0] as f32 + n0[1] as f32 * n1[1] as f32 + n0[2] as f32 * n1[2] as f32) / (127.0 * 127.0);
+                    dot < 0.75 && face(i) > face(j) + 0.1
+                });
+                if fold { let n = self.setup.mat(self.mat[i]).ramp.len() as i8; step[i] = (src[i] + 1).min(n - 1); }
+            }
+        }
         // 2. glow: rings around emissive pixels raise the steps of what they cover, in the emitter's colour
         let mut dist = vec![u8::MAX; w * h];
         let mut fam = vec![0u8; w * h];

@@ -44,7 +44,7 @@ fn setup() -> (Setup, M, Look) {
         win_cool: s.material("cool-windows", &ramp([0.55, 0.09, 220.0], [0.9, 0.08, 195.0], 3, None), emit(f_cyan, 0.05, 20.0, 0, 64)),
         beacon: s.material("red-beacon", &ramp([0.5, 0.18, 25.0], [0.85, 0.1, 40.0], 3, None), emit(f_red, 0.6, 30.0, 2, 8)),
         screen: s.material("ad-screen", &ramp([0.45, 0.16, 330.0], [0.9, 0.08, 350.0], 4, None), emit(f_pink, 0.8, 70.0, 2, 12)),
-        holo: s.material("hologram", &ramp([0.6, 0.11, 215.0], [0.97, 0.05, 190.0], 4, None), emit(f_cyan, 3.0, 180.0, 2, 10)),
+        holo: s.material("hologram", &ramp([0.6, 0.11, 215.0], [0.97, 0.05, 190.0], 4, None), emit(f_cyan, 2.0, 170.0, 2, 10)),
         holo_dim: s.material("hologram-scanline", &ramp([0.4, 0.09, 225.0], [0.6, 0.1, 210.0], 2, None), MatOpts { unlit: true, ..o }),
         car: s.material("car-shell", &ramp([0.18, 0.03, 270.0], [0.55, 0.04, 250.0], 4, None), MatOpts { shine: 0.8, outline: true, ..o }),
         tail: s.material("tail-light", &ramp([0.45, 0.17, 25.0], [0.8, 0.12, 30.0], 3, None), emit(f_red, 0.3, 24.0, 1, 8)),
@@ -62,14 +62,17 @@ fn setup() -> (Setup, M, Look) {
         canopy: s.material("umbrella", &ramp([0.18, 0.03, 250.0], [0.55, 0.05, 210.0], 4, None), MatOpts { shine: 0.9, outline: true, ..o }),
         cable: s.material("rubber-cable", &ramp([0.12, 0.02, 280.0], [0.34, 0.03, 280.0], 3, None), o),
         sign_back: s.material("sign-backing", &ramp([0.12, 0.03, 300.0], [0.3, 0.04, 320.0], 3, None), MatOpts { outline: true, ..o }),
-        pink: s.material("pink-neon", &ramp([0.5, 0.2, 345.0], [0.96, 0.05, 355.0], 4, None), emit(f_pink, 4.0, 200.0, 3, 6)),
+        pink: s.material("pink-neon", &ramp([0.5, 0.2, 345.0], [0.96, 0.05, 355.0], 4, None), emit(f_pink, 2.2, 190.0, 3, 6)),
         cyan: s.material("cyan-neon", &ramp([0.55, 0.12, 215.0], [0.97, 0.04, 195.0], 4, None), emit(f_cyan, 2.0, 120.0, 2, 8)),
         amber: s.material("amber-lamp", &ramp([0.6, 0.14, 55.0], [0.97, 0.06, 90.0], 3, None), emit(f_amber, 2.4, 90.0, 2, 6)),
         vend: s.material("vending-glow", &ramp([0.6, 0.08, 215.0], [0.96, 0.03, 180.0], 3, None), emit(f_cyan, 1.8, 80.0, 2, 6)),
         rain: s.material("rain", &ramp([0.4, 0.04, 260.0], [0.85, 0.03, 220.0], 3, None), MatOpts { shine: 1.0, ..o }),
     };
     s.finish(0.55);
-    let look = Look { ambient: 0.22, ambient_family: Some(f_sky), plane_depth: 22.0, soft: 0.07, tint_share: 0.4, max_lights: 64, floor_squash: 0.28 };
+    let look = Look { ambient: 0.42, ambient_family: Some(f_sky), plane_depth: 22.0, soft: 0.5, tint_share: 0.4, max_lights: 64, floor_squash: 0.28,
+        vanish: Some((W as f32 * 0.47, 112.0)),   // eye level of someone standing on the roof, looking out a little left of centre
+        focal: Some(110.0), contact: 0.75, contact_reach: 7.0,
+        sky_dir: [0.35, 1.0, -0.35] };   // the moon is up and to the right, behind the city: the sky light falls from above and behind, so shadows come toward us
     (s, m, look)
 }
 
@@ -105,7 +108,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     while x < W as f32 {
         let (w, top) = (r.range(8.0, 22.0), r.range(64.0, 120.0));
         let b = f.obj(Obj::new("far-tower", m.far, 1).no_cast());
-        f.rect(b, x as i32, top as i32, w as i32, H as i32 - top as i32, FRONT);
+        f.block(b, x as i32, top as i32, w as i32, H as i32 - top as i32, 2);
         if r.next() < 0.3 { f.rect(b, x as i32 + w as i32 / 2, top as i32 - 6, 1, 6, FRONT); }
         let seed = (x * 13.0) as i32;
         let (ww, wc) = (m.win_warm, m.win_cool);
@@ -143,7 +146,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
             }
             Px::Keep
         });
-        if !screen_done && x > 160.0 && w > 30.0 {
+        if !screen_done && x > 100.0 && w > 30.0 && top < 75.0 {
             screen_done = true;
             let s = f.obj(Obj::new("ad-screen", m.screen, 2));
             f.rect(s, xi + 4, ti + 10, wi - 8, 16, FRONT);
@@ -173,7 +176,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     // ---------------- near towers at the frame's edges (plane 3), the projector, the koi
     for (x, w, top) in [(-8, 54, 38), (338, 60, 30)] {
         let b = f.obj(Obj::new("near-tower", m.near, 3));
-        f.block(b, x, top, w, H as i32 - top, 6);
+        f.block(b, x, top, w, H as i32 - top, 10);
         let (ww, wc, seed) = (m.win_warm, m.win_cool, x);
         f.pattern(b, move |_, _, u, v| {
             if v % 9 == 8 { return Px::Step(-1); }
@@ -211,7 +214,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     f.rect(eye, ex as i32 - 1, ey as i32 - 2, 2, 1, FRONT);
     // ---------------- the parapet, its rail, the floor (plane 4)
     let par = f.obj(Obj::new("parapet", m.concrete, 4));
-    f.block(par, -4, 146, W as i32 + 8, 10, 3);
+    f.block(par, -4, 146, W as i32 + 8, 10, 8);
     f.pattern(par, |x, _, _, v| if v >= 4 && v <= 5 && (x / 6) % 2 == 0 { Px::Step(1) } else if x % 24 == 0 { Px::Step(-1) } else { Px::Keep });
     let rail = f.obj(Obj::new("railing", m.steel, 4));
     f.rect(rail, 0, 132, W as i32, 1, TOP);
@@ -238,7 +241,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     // AC units with turning fans
     for (x, y, w, h, spin) in [(16, 140, 40, 22, 6u32), (22, 120, 30, 20, 8)] {
         let ac = f.obj(Obj::new("ac-unit", m.steel, 5).ground(FLOOR + 6));
-        f.block(ac, x, y, w, h, 6);
+        f.block(ac, x, y, w, h, 12);
         let (fx, fy, fr) = (x as f32 + h as f32 * 0.5 + 1.0, y as f32 + h as f32 * 0.5, h as f32 * 0.36);
         let a0 = ph(spin) * std::f32::consts::TAU / 3.0;
         let fan = f.obj(Obj::new("fan-blades", m.cable, 5));
@@ -255,19 +258,19 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     f.line(cat, 40, 115, 43, 112 + sw, 1, FRONT);
     // the door hut, its lamp, the vending machine
     let hut = f.obj(Obj::new("door-hut", m.brick, 5).ground(FLOOR + 10));
-    f.block(hut, 214, 112, 52, 56, 8);
+    f.block(hut, 214, 112, 52, 56, 14);
     f.pattern(hut, |_, _, u, v| if v % 4 == 3 || (u + (v / 4) % 2 * 4) % 8 == 0 { Px::Step(-1) } else { Px::Keep });
     let roofslab = f.obj(Obj::new("hut-roof", m.concrete, 5));
-    f.block(roofslab, 210, 104, 60, 5, 3);   // a concrete slab that covers the hut's top
+    f.block(roofslab, 210, 107, 60, 5, 16);   // a concrete slab that covers the hut's top
     let door = f.obj(Obj::new("hut-door", m.steel, 5));
     f.rect(door, 230, 132, 18, 36, FRONT);
     f.pattern(door, |_, _, u, v| if u == 0 || v == 0 || v == 17 { Px::Step(-1) } else if u == 14 && v == 18 { Px::Step(2) } else { Px::Keep });
-    let lamp = f.obj(Obj::new("door-lamp", m.amber, 5));
+    let lamp = f.obj(Obj::new("door-lamp", m.amber, 6));   // it hangs out from the wall, in front of it
     f.rect(lamp, 235, 125, 8, 2, FRONT);
-    let lamp_hood = f.obj(Obj::new("lamp-hood", m.steel, 5));
+    let lamp_hood = f.obj(Obj::new("lamp-hood", m.steel, 6));
     f.rect(lamp_hood, 233, 123, 12, 2, TOP);
     let vend = f.obj(Obj::new("vending-machine", m.steel, 5).ground(FLOOR + 10));
-    f.block(vend, 270, 130, 20, 38, 5);
+    f.block(vend, 270, 130, 20, 38, 10);
     let glow = f.obj(Obj::new("vending-front", m.vend, 5));
     f.rect(glow, 273, 134, 12, 18, FRONT);
     let (cy_, am, pk) = (m.cyan, m.amber, m.pink);
@@ -277,7 +280,7 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     for lx in [306, 330] { f.rect(legs2, lx, 104, 3, FLOOR + 6 - 104, Form::CylV(lx as f32 + 1.5, 1.5)); }
     f.line(legs2, 307, 120, 331, 150, 1, FRONT); f.line(legs2, 331, 120, 307, 150, 1, FRONT);
     let back = f.obj(Obj::new("sign-backing", m.sign_back, 5));
-    f.block(back, 292, 46, 52, 60, 3);
+    f.block(back, 292, 46, 52, 60, 6);
     let border = f.obj(Obj::new("sign-border", m.cyan, 5));
     for (a, b, c, d) in [(296, 50, 339, 50), (339, 50, 339, 101), (339, 101, 296, 101), (296, 101, 296, 50)] { f.line(border, a, b, c, d, 1, FRONT); }
     let flick = { let k = f.f % 48; (14..16).contains(&k) || k == 19 || (96..99).contains(&f.f) };
@@ -334,8 +337,8 @@ fn scene(f: &mut Frame, m: &M, look: &Look) {
     f.line(rim, (ux - r) as i32, rib_y as i32, (ux + r) as i32, rib_y as i32, 1, FRONT);
     // ---------------- foreground clutter (plane 7)
     let cr = f.obj(Obj::new("crates", m.crate_, 7).ground(H as i32 - 2));
-    f.block(cr, 58, 186, 30, 28, 7);
-    f.block(cr, 64, 168, 20, 18, 5);
+    f.block(cr, 58, 186, 30, 28, 12);
+    f.block(cr, 64, 168, 20, 18, 9);
     f.pattern(cr, |_, _, u, v| if u == 1 || v == 1 || (u - v).rem_euclid(14) == 0 { Px::Step(-1) } else { Px::Keep });
     let pipe = f.obj(Obj::new("floor-pipe", m.steel, 7));
     f.rect(pipe, 90, 202, 150, 5, Form::CylH(204.5, 2.5));
