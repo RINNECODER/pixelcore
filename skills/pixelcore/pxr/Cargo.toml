@@ -1,0 +1,16 @@
+[package]
+name = "pxr"
+version = "0.1.0"
+edition = "2021"
+description = "Hand-pixeled 16-bit scenes with computed light: a pixelcore engine in Rust"
+
+[dependencies]
+rayon = "1"
+png = "0.17"
+gif = "0.13"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

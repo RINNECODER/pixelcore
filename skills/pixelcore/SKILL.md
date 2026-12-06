@@ -14,6 +14,8 @@ A method and the machinery for lit, layered, living pixel art: a WebGL2 engine w
 no subject, palette or layout. You compose every work from primitives, from the user's brief. **The brief always wins**
 over anything here.
 
+**Hand-pixeled 16-bit scenes in Rust (`pxr/`).** For flat 2D pixel art with computed light (emissive lights, planes, shadows, dithered steps) and an indexed palette, write a Rust scene for `pxr/`. Read `pxr/README.md` first; every colour is decided per scene from `references/color.md`.
+
 **Traced scenes (`pxrt/`).** A scene with deep space, many local lights, round or turning machinery, or a user who
 says the light is inconsistent: build it in `pxrt/` instead (read `pxrt/README.md` first). There every part is 3D
 geometry, every light is an emissive part, shadows, occlusion, glow and reflections are ray traced, and the result is

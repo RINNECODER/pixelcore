@@ -1,0 +1,50 @@
+# pxr: hand-pixeled 16-bit scenes with computed light (Rust)
+
+Flat 2D shapes drawn as pixel clusters, a small indexed palette, and light that is calculated: each pixel knows its
+material, depth plane, object and surface direction, and only emissive materials and the scene's ambient sky light it.
+There is no 3D render and no snapping after the fact, so it never looks like a filtered 3D frame.
+
+```sh
+cargo run --release --example rooftop -- --out ~/work/rooftop [--still] [--scale 4]
+```
+
+This writes `<out>.png`, and unless `--still`, `<out>.gif` (exact palette) and `<out>.mp4`. Then it prints the checks and
+exits 1 on any FAIL. The rooftop example renders 144 frames at 384×216 in about 0.4 s (2.7 ms per frame on 18 threads).
+
+## Rules for the AI writing a scene
+
+1. **The engine chooses no colour.** Every ramp, light colour, ambient level and tint is the scene's decision. Make each
+   one with `references/color.md` (value first, light colour vs shade colour, local colour, harmony, accent rarity, air),
+   write the reasons in a comment at the top of the scene, and measure the frame with
+   `node ../scripts/color.mjs measure <out>.png`. Never copy a palette from another scene: decide again for this one.
+2. **Name things for what they are.** Materials named `test`, `tmp`, `placeholder`, `default`, `foo` or `mat` are refused.
+3. **Light comes from things in the frame.** A glow is an emissive material (`MatOpts { emit: Some(Emit{..}) }`) on a shape
+   the viewer can see. Never paint a highlight or a shade: give the surface a `Form` and let the lights shade it.
+4. **Things touch.** Every object must touch another lit object or the frame edge, or carry `.floats("why")`. An object
+   that continues behind something or off frame counts as held.
+5. **Clusters, not speckle.** Fewer than 1 % lone px (rain and other particles are not counted). Dither cells are 2 px wide.
+6. **Loops close.** Drive every motion with `pxr::phase(t, seconds, cycles)`. The check renders t = one loop and requires
+   it to match frame 0 exactly.
+7. **Seeded layout.** Use `pxr::Rng`, never time or system randomness.
+
+## API
+
+- `Setup`, built once per scene:
+  - `light(colour) -> family`
+  - `material(name, &ramp, MatOpts) -> MatId`
+  - `finish(tint)` derives each lit ramp per light family and fits the palette into 256 colours.
+- Colour: `oklch(l, c, h)`, `ramp(from_lch, to_lch, steps, peak_chroma)`, `mix`, `hex`.
+- `Frame`, built per frame by the closure passed to `run`:
+  - `obj(Obj::new(name, mat, plane).ground(y).floats(why).no_cast()) -> id`
+  - Shapes: `rect`, `ellipse`, `poly`, `line`, and `block` (a front, a top and a side in cabinet view).
+  - Each shape takes a `Form` (`FRONT`, `TOP`, `RIGHT`, `LEFT`, `UNDER`, `Sphere`, `CylV`, `CylH`), which gives its true
+    surface direction.
+  - `pattern(id, |x, y, u, v| Px::Step(n) | Px::Mat(m, step) | Px::Keep)` lays texture in the object's own `u, v`.
+  - `look: Look { ambient, ambient_family, plane_depth, soft, tint_share, max_lights, floor_squash }`. These are scene
+    decisions, chosen by the scene too.
+- Light model:
+  - Emitters are sampled every `spacing` px. Falloff is a softened inverse square that reaches zero at `reach`.
+  - Shadows: plane crossings, a march within the same plane, and drop shadows onto `ground` rows.
+  - Light value becomes a ramp step, with a narrow 2 px Bayer band between steps.
+  - A surface takes the dominant light's tint, glow rings surround emitters, and silhouette edges catch rim light.
+  - Then come a selective outline and a lone-pixel cleanup.
